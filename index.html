@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>貼紙計時器</title>
+<meta name="claude:search" content="橘色貼紙風的圓形倒數計時器。拖曳時鐘上的指針設定最多 60 分鐘，用開始、暫停、重置三個按鍵控制，時間到播放卡通風勝利音樂。">
+<style>
+:root{--o:#ff8a1f;--d:#5a2a00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:transparent;font-family:ui-rounded,"SF Pro Rounded","PingFang TC",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:var(--d)}
+svg{width:min(86vw,60vh,360px);touch-action:none;cursor:grab;filter:drop-shadow(0 8px 5px rgba(0,0,0,.28))}
+#time,button{border:5px solid #fff;box-shadow:0 0 0 3px var(--d),0 7px 8px rgba(0,0,0,.25);font-weight:800;border-radius:99px}
+#time{background:#fff3e0;font-size:34px;padding:2px 24px;font-variant-numeric:tabular-nums}
+nav{display:flex;gap:16px}
+button{font-family:inherit;font-size:19px;padding:12px 20px;background:var(--o);color:var(--d);transform:rotate(-3deg);touch-action:manipulation}
+button:nth-child(2){background:#ffd23f;transform:rotate(2deg)}
+button:nth-child(3){background:#fff3e0}
+button:active{scale:.93}
+.win svg{animation:hop .4s infinite alternate}
+@keyframes hop{from{rotate:-5deg}to{rotate:5deg}}
+@media (prefers-reduced-motion:reduce){.win svg{animation:none}}
+</style>
+</head>
+<body>
+<svg id="dial" viewBox="0 0 200 200" role="slider" aria-label="拖曳指針設定時間">
+<circle cx="100" cy="100" r="97" fill="#fff"/>
+<circle cx="100" cy="100" r="88" fill="#ff8a1f" stroke="#5a2a00" stroke-width="3"/>
+<circle cx="100" cy="100" r="74" fill="#fff3e0" stroke="#5a2a00" stroke-width="3"/>
+<path id="pie" fill="#ffc27a"/>
+<g id="marks"></g>
+<g id="hand"><path d="M94 106 L96 45 L88 45 L100 24 L112 45 L104 45 L106 106Z" fill="#ff6a00" stroke="#5a2a00" stroke-width="3" stroke-linejoin="round"/></g>
+<circle cx="100" cy="100" r="11" fill="#ffd23f" stroke="#5a2a00" stroke-width="3"/>
+</svg>
+<div id="time">00:00</div>
+<nav><button id="go">開始</button><button id="pause">暫停</button><button id="reset">重置</button></nav>
+<script>
+const MAX=3600000,$=id=>document.getElementById(id);
+let end=0,left=0,ringing=false,drag=false,ac,loop,lock,nodes=[];
+try{[end,left]=JSON.parse(localStorage.getItem('dial'))||[0,0]}catch(e){}
+const save=()=>{try{localStorage.setItem('dial',JSON.stringify([end,left]))}catch(e){}};
+function audio(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback';
+  ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();}catch(e){}
+}
+function note(f,t,d,type,v){
+  const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+t;
+  o.type=type;o.frequency.value=f;
+  g.gain.setValueAtTime(v,s);g.gain.exponentialRampToValueAtTime(.001,s+d);
+  o.connect(g).connect(ac.destination);o.start(s);o.stop(s+d);nodes.push(o);
+}
+function fanfare(){
+  if(!ac)return;ac.resume();nodes=[];
+  [[523,0,.14],[659,.14,.14],[784,.28,.14],[1047,.42,.35],[784,.8,.14],[1047,.96,.8]]
+    .forEach(([f,t,d])=>{note(f,t,d,'square',.18);note(f/2,t,d,'triangle',.25)});
+  [2093,2637,3136,4186].forEach((f,i)=>note(f,1.8+i*.08,.25,'sine',.2));
+}
+async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+function quiet(){ringing=false;clearInterval(loop);nodes.forEach(o=>{try{o.stop()}catch(e){}});document.body.classList.remove('win')}
+function release(){try{lock&&lock.release()}catch(e){}}
+for(let i=0;i<12;i++)$('marks').innerHTML+=`<rect x="97.5" y="30" width="5" height="${i%3?9:15}" rx="2.5" fill="#5a2a00" transform="rotate(${i*30} 100 100)"/>`;
+function draw(){
+  const ms=end?Math.max(0,end-Date.now()):left;
+  if(end&&!ms&&!ringing){
+    end=0;left=0;save();ringing=true;document.body.classList.add('win');release();
+    let n=0;fanfare();loop=setInterval(()=>{if(++n<3)fanfare();else clearInterval(loop)},3200);
+  }
+  const a=ms/MAX*360,r=a*Math.PI/180;
+  $('hand').setAttribute('transform',`rotate(${a} 100 100)`);
+  $('pie').setAttribute('d',a>=360?'M100 28a72 72 0 1 1-.1 0Z':`M100 100V28A72 72 0 ${a>180?1:0} 1 ${100+72*Math.sin(r)} ${100-72*Math.cos(r)}Z`);
+  const t=Math.ceil(ms/1000),p=x=>String(x).padStart(2,'0');
+  $('time').textContent=ringing?'勝利！':p(Math.floor(t/60))+':'+p(t%60);
+}
+function aim(e){
+  const b=$('dial').getBoundingClientRect();
+  let m=Math.round((Math.atan2(e.clientX-b.x-b.width/2,b.y+b.height/2-e.clientY)*30/Math.PI+60)%60);
+  const old=left/60000;
+  if(old>45&&m<15)m=60;else if(old<15&&m>45)m=0;
+  left=m*60000;draw();
+}
+$('dial').onpointerdown=e=>{
+  audio();quiet();if(end){left=Math.max(0,end-Date.now());end=0;release()}
+  drag=true;$('dial').setPointerCapture(e.pointerId);
+  left=30*60000;aim(e);
+};
+$('dial').onpointermove=e=>{if(drag)aim(e)};
+$('dial').onpointerup=$('dial').onpointercancel=()=>{drag=false;save()};
+$('go').onclick=()=>{audio();if(ringing)quiet();if(!end&&left){end=Date.now()+left;if(ac)note(880,0,.25,'square',.2);awake();save()}draw()};
+$('pause').onclick=()=>{quiet();if(end){left=Math.max(0,end-Date.now());end=0;release();save()}draw()};
+$('reset').onclick=()=>{quiet();end=0;left=0;release();save();draw()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&end){if(ac)ac.resume();awake();draw()}});
+document.addEventListener('pointerdown',()=>{if(end)audio()});
+if(end&&end<Date.now())end=0;
+setInterval(draw,250);draw();
+</script>
+</body>
+</html>
